@@ -151,6 +151,7 @@ public class VulkanRenderPassCache {
 		info.renderArea().offset().set(area.x(), area.y());
 		info.renderArea().extent().set(area.width(), area.height());
 		VK10.vkCmdBeginRenderPass(command, info, VK10.VK_SUBPASS_CONTENTS_INLINE);
+		VulkanFrameStats.renderPassBegins++;
 	}
 
 	private long framebuffer(long renderPass, long[] views, int width, int height) {

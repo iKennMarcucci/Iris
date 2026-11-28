@@ -48,7 +48,15 @@ public class WorldRenderTargets {
 	}
 
 	private List<ColorAttachmentPlan> plans(Phase phase) {
-		return this.plans.computeIfAbsent(phase, p -> this.builders.get(p).buildGroups(this.targets.maxDrawBuffers()));
+		return this.plans.computeIfAbsent(phase, p -> {
+			var groups = this.builders.get(p).buildGroups(this.targets.maxDrawBuffers());
+			System.out.println("[Iris-stats] " + p + ": " + groups.size() + " attachment group(s), max " + this.targets.maxDrawBuffers());
+			for (int i = 0; i < groups.size(); i++) {
+				var group = groups.get(i);
+				System.out.println("[Iris-stats]   group " + i + " targets=" + group.targets() + " programs=" + group.programNames());
+			}
+			return groups;
+		});
 	}
 
 	public ColorAttachmentPlan getAttachmentPlan(Phase phase) {

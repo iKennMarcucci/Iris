@@ -153,34 +153,40 @@ public class VulkanWorldCommands extends ForwardingRenderPass implements WorldPa
 
 	@Override
 	public void draw(int count, int instances, int first, int firstInstance) {
+		VulkanFrameStats.worldDraws++;
 		VK10.vkCmdDraw(VulkanCommandBridge.commandBuffer(), count, instances, first, firstInstance);
 	}
 
 	@Override
 	public void drawIndexed(int count, int instances, int first, int offset, int firstInstance) {
+		VulkanFrameStats.worldDraws++;
 		VK10.vkCmdDrawIndexed(VulkanCommandBridge.commandBuffer(), count, instances, first, offset, firstInstance);
 	}
 
 	@Override
 	public void drawIndirect(GpuBufferSlice commands, int count) {
+		VulkanFrameStats.worldDraws++;
 		VK10.vkCmdDrawIndirect(VulkanCommandBridge.commandBuffer(), ((VulkanGpuBuffer) commands.buffer()).vkBuffer(), commands.offset(), count,
 			VkDrawIndirectCommand.SIZEOF);
 	}
 
 	@Override
 	public void drawIndexedIndirect(GpuBufferSlice commands, int count) {
+		VulkanFrameStats.worldDraws++;
 		VK10.vkCmdDrawIndexedIndirect(VulkanCommandBridge.commandBuffer(), ((VulkanGpuBuffer) commands.buffer()).vkBuffer(), commands.offset(), count,
 			VkDrawIndexedIndirectCommand.SIZEOF);
 	}
 
 	@Override
 	public void multiDraw(IntBuffer parameters, int instances, int firstInstance, int count) {
+		VulkanFrameStats.worldDraws++;
 		EXTMultiDraw.nvkCmdDrawMultiEXT(VulkanCommandBridge.commandBuffer(), count, MemoryUtil.memAddress(parameters), instances, firstInstance,
 			VkMultiDrawInfoEXT.SIZEOF);
 	}
 
 	@Override
 	public void multiDrawIndexed(IntBuffer parameters, int instances, int firstInstance, int count) {
+		VulkanFrameStats.worldDraws++;
 		EXTMultiDraw.nvkCmdDrawMultiIndexedEXT(VulkanCommandBridge.commandBuffer(), count, MemoryUtil.memAddress(parameters), instances, firstInstance,
 			VkMultiDrawIndexedInfoEXT.SIZEOF, 0);
 	}

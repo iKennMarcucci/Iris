@@ -434,6 +434,21 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				}
 			}, this.loadedShaders::add);
 
+			for (ShaderKey key : ShaderKey.values()) {
+				var shader = this.shaderMap.getShader(key);
+				if (shader == null || !shader.sourceMentions("at_tangent")) {
+					continue;
+				}
+				var format = key.getVertexFormat();
+				if (format == net.irisshaders.iris.vertices.IrisVertexFormats.TERRAIN) {
+					this.terrainTangentsUsed = true;
+				} else if (format == net.irisshaders.iris.vertices.IrisVertexFormats.ENTITY || format == net.irisshaders.iris.vertices.IrisVertexFormats.ENTITY_GLINT_SPECIAL
+					|| format == net.irisshaders.iris.vertices.IrisVertexFormats.GLYPH) {
+					this.entityTangentsUsed = true;
+				}
+			}
+			this.applyTangentUsage();
+
 			this.initializedBlockIds = false;
 
 			WorldRenderingSettings.INSTANCE.setEntityIds(programSet.getPack().getIdMap().getEntityIdMap());
@@ -928,6 +943,9 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 	@Override
 	public void beginLevelRendering() {
+		if (GraphicsBackend.isVulkan()) {
+			net.irisshaders.iris.vulkan.VulkanFrameStats.endFrame();
+		}
 		this.preparePipelines();
 
 		isRenderingWorld = true;
@@ -1237,9 +1255,41 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		});
 	}
 
+	/**
+	 * Re-applies the global world rendering settings this pipeline wrote when it was created. PipelineManager calls this
+	 * when it switches back to a kept pipeline, since creating another one in between overwrote them.
+	 */
+	public void reapplyWorldRenderingSettings() {
+		WorldRenderingSettings.INSTANCE.setVertexFormat(FormatAnalyzer.createFormat(true, true, true, true));
+		WorldRenderingSettings.INSTANCE.setEntityIds(this.pack.getIdMap().getEntityIdMap());
+		WorldRenderingSettings.INSTANCE.setItemIds(this.pack.getIdMap().getItemIdMap());
+		WorldRenderingSettings.INSTANCE.setAmbientOcclusionLevel(this.packDirectives.getAmbientOcclusionLevel());
+		WorldRenderingSettings.INSTANCE.setDisableDirectionalShading(this.shouldDisableDirectionalShading());
+		WorldRenderingSettings.INSTANCE.setUseSeparateAo(this.packDirectives.shouldUseSeparateAo());
+		WorldRenderingSettings.INSTANCE.setBreaksAnisotropy(this.packDirectives.breaksAnisotropy());
+		WorldRenderingSettings.INSTANCE.setVoxelizeLightBlocks(this.packDirectives.shouldVoxelizeLightBlocks());
+		WorldRenderingSettings.INSTANCE.setSeparateEntityDraws(this.packDirectives.shouldUseSeparateEntityDraws());
+		// Block ids are set lazily on the next frame, which also rebuilds the chunks.
+		this.initializedBlockIds = false;
+		this.applyTangentUsage();
+	}
+
+	private boolean entityTangentsUsed;
+	private boolean terrainTangentsUsed;
+
+	private void applyTangentUsage() {
+		net.irisshaders.iris.vertices.ImmediateState.entityTangentsUsed = this.entityTangentsUsed;
+		net.irisshaders.iris.vertices.ImmediateState.terrainTangentsUsed = this.terrainTangentsUsed;
+		System.out.println("[Iris-stats] at_tangent used by entity/text programs: " + this.entityTangentsUsed + ", by terrain programs: "
+			+ this.terrainTangentsUsed);
+	}
+
 	@Override
 	public void destroy() {
 		destroyed = true;
+		// Back to the safe default until another pipeline says otherwise.
+		net.irisshaders.iris.vertices.ImmediateState.entityTangentsUsed = true;
+		net.irisshaders.iris.vertices.ImmediateState.terrainTangentsUsed = true;
 		destroyComputes(this.setup);
 		destroyComputes(this.shadowComputes);
 

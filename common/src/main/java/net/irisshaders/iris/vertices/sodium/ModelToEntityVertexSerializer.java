@@ -62,7 +62,7 @@ public class ModelToEntityVertexSerializer implements VertexSerializer {
 			final float v2u = MemoryUtil.memGetFloat(v2 + 16);
 			final float v2v = MemoryUtil.memGetFloat(v2 + 20);
 
-			final int tangent = NormalHelper.computeTangent(null, nx, ny, nz, v0x, v0y, v0z, v0u, v0v, v1x, v1y, v1z, v1u, v1v, v2x, v2y,
+			final int tangent = !net.irisshaders.iris.vertices.ImmediateState.entityTangentsUsed ? 0 : NormalHelper.computeTangent(null, nx, ny, nz, v0x, v0y, v0z, v0u, v0v, v1x, v1y, v1z, v1u, v1v, v2x, v2y,
 				v2z, v2u, v2v);
 
 			final float midU = (v0u + v1u + v2u + MemoryUtil.memGetFloat(v3 + 16)) * 0.25f;

@@ -57,10 +57,14 @@ public class MixinMinecraft_PipelineManagement {
 	 */
 	@Inject(method = "updateLevelInEngines", at = @At("HEAD"))
 	private void iris$resetPipeline(@Nullable ClientLevel level, CallbackInfo ci) {
-		if (Iris.getCurrentDimension() != Iris.lastDimension) {
+		// Compare by value: getCurrentDimension() builds a new id for dimensions listed in the pack's dimension.properties.
+		if (!java.util.Objects.equals(Iris.getCurrentDimension(), Iris.lastDimension)) {
 			Iris.logger.info("Reloading pipeline on dimension change: " + Iris.lastDimension + " => " + Iris.getCurrentDimension());
-			// Destroy pipelines when changing dimensions.
-			Iris.getPipelineManager().destroyPipeline();
+			System.out.println("[Iris-stats] Dimension change: " + Iris.lastDimension + " => " + Iris.getCurrentDimension());
+			// Destroy other pipelines when changing dimensions, but keep the one we are leaving and the destination: proxies bounce players
+			// through a temporary dimension and straight back, which would otherwise rebuild the pack twice.
+			Iris.getPipelineManager().destroyPipelinesExcept(level != null
+				? java.util.Arrays.asList(Iris.lastDimension, Iris.getCurrentDimension()) : java.util.List.of());
 
 			// NB: We need create the pipeline immediately, so that it is ready by the time that Sodium starts trying to
 			// initialize its world renderer.

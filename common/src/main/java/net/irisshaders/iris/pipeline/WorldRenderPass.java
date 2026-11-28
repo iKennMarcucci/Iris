@@ -16,6 +16,7 @@ import net.irisshaders.iris.targets.ColorAttachmentPlan;
 import net.irisshaders.iris.targets.WorldRenderTargets;
 import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import net.irisshaders.iris.vertices.IrisVertexFormats;
+import net.irisshaders.iris.vulkan.VulkanFrameStats;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -37,6 +38,7 @@ public class WorldRenderPass extends ForwardingRenderPass {
 	private IrisRenderPipeline pipeline;
 	private ByteBuffer pushConstants;
 	private boolean constantsPushed;
+	private String lastProgram = "<start>";
 
 	public WorldRenderPass(IrisRenderingPipeline iris, WorldPassCommands commands, RenderArea area, GpuTextureView depth,
 		WorldRenderTargets.Phase phase) {
@@ -68,6 +70,10 @@ public class WorldRenderPass extends ForwardingRenderPass {
 
 		// Compiled overrides may have been selected in a different pass or rendering context.
 		var key = IrisPipelines.getPipeline(this.iris, source, this.phase);
+		if (key == null && IrisPipelines.autoAssignUnmappedPipeline(source)) {
+			// The draw would be skipped otherwise; try again with the program chosen from its vertex format.
+			key = IrisPipelines.getPipeline(this.iris, source, this.phase);
+		}
 		var shader = key == null ? null : this.iris.getShaderMap().getShader(key);
 		if (shader == null) {
 			return null;
@@ -91,6 +97,8 @@ public class WorldRenderPass extends ForwardingRenderPass {
 
 		this.pipeline = override;
 		this.constantsPushed = false;
+		String previousProgram = this.lastProgram;
+		this.lastProgram = override.shader().getName();
 		var next = this.iris.getWorldTargets().getAttachmentPlan(this.phase, override.shader().getName());
 
 		if (next != this.attachmentPlan) {
@@ -103,6 +111,7 @@ public class WorldRenderPass extends ForwardingRenderPass {
 			}
 
 			this.commands.setAttachments(colors, this.depth, this.area);
+			VulkanFrameStats.attachmentSwitch(this.phase + ":" + previousProgram, this.lastProgram);
 			this.attachmentPlan = next;
 		}
 	}

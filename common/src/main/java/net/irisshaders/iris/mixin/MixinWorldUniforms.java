@@ -13,6 +13,7 @@ import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.backend.IrisRenderPass;
 import net.irisshaders.iris.backend.WorldPassCommands;
+import net.irisshaders.iris.mixinterface.FrontendRenderPipelineAccess;
 import net.irisshaders.iris.mixinterface.RenderPassInterface;
 import net.irisshaders.iris.pipeline.IrisRenderPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderPass;
@@ -65,6 +66,9 @@ public abstract class MixinWorldUniforms implements RenderPassInterface {
 				this.iris$skipDraw = true;
 				if (iris$unmappedPipelines.add(pass.getPhase() + "/" + frontend.name())) {
 					Iris.logger.warn("Skipping {} draw: no Iris shader mapping for pipeline {}", pass.getPhase(), frontend.name());
+					var source = ((FrontendRenderPipelineAccess) (Object) frontend).iris$getSource();
+					System.out.println("[Iris] Skipping " + pass.getPhase() + " draw: no Iris shader mapping for pipeline " + frontend.name()
+						+ (source == null ? " (no source pipeline)" : " (" + source.getLocation() + ", " + source.getVertexFormatBindings() + ")"));
 				}
 				return;
 			}

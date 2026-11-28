@@ -1,6 +1,8 @@
 package net.irisshaders.iris.pipeline;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import it.unimi.dsi.fastutil.Function;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMaps;
@@ -18,6 +20,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
@@ -27,6 +30,8 @@ public class IrisPipelines {
 	private static final Map<RenderPipeline, Function<IrisRenderingPipeline, ShaderKey>> coreShaderMapShadow = new ConcurrentHashMap<>();
 	private static final Map<RenderPipeline, List<ShaderKey>> coreShaderVariants = new ConcurrentHashMap<>();
 	private static final Object2BooleanMap<RenderPipeline> sodiumPipelines = Object2BooleanMaps.synchronize(new Object2BooleanOpenHashMap<>());
+	private static final Set<RenderPipeline> autoAssignChecked = ConcurrentHashMap.newKeySet();
+	private static final Set<RenderPipeline> autoAssigned = ConcurrentHashMap.newKeySet();
 	private static final AtomicInteger version = new AtomicInteger();
 	private static final Function<IrisRenderingPipeline, ShaderKey> FAKE_FUNCTION = p -> null;
 
@@ -145,12 +150,8 @@ public class IrisPipelines {
 		assignToShadow(RenderPipelines.DEBUG_TRIANGLE_FAN, p -> ShaderKey.SHADOW_BASIC_COLOR);
 		assignToShadow(RenderPipelines.LEASH, p -> ShaderKey.SHADOW_LEASH);
 		assignToShadow(RenderPipelines.SECONDARY_BLOCK_OUTLINE, p -> ShaderKey.SHADOW_LINES);
-		assignToShadow(RenderPipelines.TEXT, p -> ShaderKey.SHADOW_TEXT);
-		assignToShadow(RenderPipelines.TEXT_POLYGON_OFFSET, p -> ShaderKey.SHADOW_TEXT);
-		assignToShadow(RenderPipelines.TEXT_SEE_THROUGH, p -> ShaderKey.SHADOW_TEXT);
-		assignToShadow(RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH, p -> ShaderKey.SHADOW_TEXT_INTENSITY);
-		assignToShadow(RenderPipelines.TEXT_GRAYSCALE, p -> ShaderKey.SHADOW_TEXT_INTENSITY);
-		assignToShadow(RenderPipelines.TEXT_GRAYSCALE_POLYGON_OFFSET, p -> ShaderKey.SHADOW_TEXT_INTENSITY);
+		// No shadow mappings for text: signs and name tags never cast shadows in vanilla, and with a mapping they block the sun.
+		// Shadow-pass text draws are skipped instead (see MixinWorldUniforms).
 		assignToShadow(RenderPipelines.WATER_MASK, p -> ShaderKey.SHADOW_BASIC);
 		assignToShadow(RenderPipelines.BEACON_BEAM_OPAQUE, p -> ShaderKey.SHADOW_BEACON_BEAM);
 		assignToShadow(RenderPipelines.BEACON_BEAM_TRANSLUCENT, p -> ShaderKey.SHADOW_BEACON_BEAM);
@@ -282,6 +283,129 @@ public class IrisPipelines {
 		} else {
 			return coreShaderMap.getOrDefault(shader, FAKE_FUNCTION).apply(pipeline);
 		}
+	}
+
+	/**
+	 * Pipelines built outside Iris's table (by other mods, or by clients like Lunar, which draws cosmetics and 3D skin layers with
+	 * its own pipelines, some reusing vanilla shader names) have no Iris mapping, and world passes skip draws without one. Give them
+	 * a program chosen from their vertex format, the same way the vanilla pipelines sharing that format are mapped, so they render
+	 * through the pack instead of vanishing. Only called for draws that would otherwise be skipped.
+	 *
+	 * @return whether a mapping was added
+	 */
+	public static boolean autoAssignUnmappedPipeline(RenderPipeline shader) {
+		if (shader.getLocation().getNamespace().contains("sodium") || !autoAssignChecked.add(shader)) {
+			return false;
+		}
+
+		var formats = shader.getVertexFormatBindings();
+		if (formats.isEmpty() || formats.getFirst() == null) {
+			return false;
+		}
+
+		VertexFormat format = formats.getFirst();
+		boolean blended = shader.getColorTargetStates().stream().anyMatch(target -> target != null && target.blendFunction().isPresent());
+		boolean main = !coreShaderMap.containsKey(shader);
+		boolean shadow = !coreShaderMapShadow.containsKey(shader);
+		ShaderKey assigned = null;
+
+		if (format.equals(DefaultVertexFormat.ENTITY) || format.equals(IrisVertexFormats.ENTITY)) {
+			if (main) {
+				if (blended) {
+					assignToMain(shader, p -> getTranslucent(p), ShaderKey.BE_TRANSLUCENT, ShaderKey.HAND_CUTOUT_DIFFUSE, ShaderKey.HAND_WATER_DIFFUSE);
+					assigned = ShaderKey.ENTITIES_TRANSLUCENT;
+				} else {
+					assignToMain(shader, p -> getCutout(p), ShaderKey.BLOCK_ENTITY_DIFFUSE, ShaderKey.HAND_CUTOUT_DIFFUSE, ShaderKey.HAND_WATER_DIFFUSE);
+					assigned = ShaderKey.ENTITIES_CUTOUT_DIFFUSE;
+				}
+			}
+			if (shadow) {
+				assignToShadow(shader, p -> ShaderKey.SHADOW_ENTITIES_CUTOUT);
+			}
+		} else if (format.equals(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR) || format.equals(IrisVertexFormats.GLYPH)) {
+			if (main) {
+				assignToMain(shader, p -> getText(p), ShaderKey.TEXT_BE, ShaderKey.HAND_TEXT, ShaderKey.HAND_TEXT_TRANSLUCENT);
+				assigned = ShaderKey.TEXT;
+			}
+		} else if (format.equals(DefaultVertexFormat.PARTICLE)) {
+			if (main) {
+				assigned = blended ? ShaderKey.PARTICLES_TRANS : ShaderKey.PARTICLES;
+				ShaderKey key = assigned;
+				assignToMain(shader, p -> key);
+			}
+			if (shadow) {
+				assignToShadow(shader, p -> ShaderKey.SHADOW_PARTICLES);
+			}
+		} else if (format.equals(DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)) {
+			if (main) {
+				assignToMain(shader, p -> ShaderKey.LINES);
+				assigned = ShaderKey.LINES;
+			}
+			if (shadow) {
+				assignToShadow(shader, p -> ShaderKey.SHADOW_LINES);
+			}
+		} else if (format.equals(DefaultVertexFormat.POSITION_COLOR)) {
+			if (main) {
+				assignToMain(shader, p -> ShaderKey.BASIC_COLOR);
+				assigned = ShaderKey.BASIC_COLOR;
+			}
+			if (shadow) {
+				assignToShadow(shader, p -> ShaderKey.SHADOW_BASIC_COLOR);
+			}
+		} else if (format.equals(DefaultVertexFormat.POSITION_TEX_COLOR)) {
+			if (main) {
+				assignToMain(shader, p -> ShaderKey.TEXTURED_COLOR);
+				assigned = ShaderKey.TEXTURED_COLOR;
+			}
+		} else if (format.equals(DefaultVertexFormat.POSITION_TEX)) {
+			if (main) {
+				assignToMain(shader, p -> ShaderKey.TEXTURED);
+				assigned = ShaderKey.TEXTURED;
+			}
+			if (shadow) {
+				assignToShadow(shader, p -> ShaderKey.SHADOW_TEX);
+			}
+		} else {
+			// Non-standard formats (Lunar's cosmetic shaders use Position, UV0, Normal): pick the closest program by attributes.
+			// Entity programs would read missing Color/UV1/UV2 as zero and draw nothing, so stay with the textured/basic ones.
+			var attributes = format.getElements().stream().map(element -> element.name()).toList();
+			boolean textured = attributes.contains("UV0");
+			boolean colored = attributes.contains("Color");
+			if (textured) {
+				if (main) {
+					assigned = colored ? ShaderKey.TEXTURED_COLOR : ShaderKey.TEXTURED;
+					ShaderKey key = assigned;
+					assignToMain(shader, p -> key);
+				}
+				if (shadow) {
+					assignToShadow(shader, p -> ShaderKey.SHADOW_TEX);
+				}
+			} else if (colored) {
+				if (main) {
+					assignToMain(shader, p -> ShaderKey.BASIC_COLOR);
+					assigned = ShaderKey.BASIC_COLOR;
+				}
+				if (shadow) {
+					assignToShadow(shader, p -> ShaderKey.SHADOW_BASIC_COLOR);
+				}
+			}
+		}
+
+		// Iris's own logger is not captured by every launcher, so report on stdout as well.
+		String message = assigned != null
+			? "[Iris] Auto-assigned unmapped pipeline " + shader.getLocation() + " " + format + " (" + (blended ? "blended" : "opaque") + ") to " + assigned
+			: "[Iris] No automatic program for unmapped pipeline " + shader.getLocation() + " with vertex format " + format;
+		Iris.logger.info(message);
+		System.out.println(message);
+		boolean changed = (main && coreShaderMap.containsKey(shader)) || (shadow && coreShaderMapShadow.containsKey(shader));
+		if (changed) {
+			autoAssigned.add(shader);
+		}
+		return changed;
+	}
+
+	public static boolean isAutoAssigned(RenderPipeline shader) {
+		return autoAssigned.contains(shader);
 	}
 
 	private static ShaderKey sodiumPipeline(RenderPipeline shader, boolean shadow) {

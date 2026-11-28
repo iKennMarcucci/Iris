@@ -29,8 +29,12 @@ public class PipelineManager {
 			SystemTimeUniforms.TIMER.reset();
 
 			Iris.logger.info("Creating pipeline for dimension {}", currentDimension);
+			long start = System.nanoTime();
 			pipeline = pipelineFactory.apply(currentDimension);
 			pipelinesPerDimension.put(currentDimension, pipeline);
+			String cache = net.irisshaders.iris.vulkan.VulkanSpirvDiskCache.takeSummary();
+			System.out.println("[Iris-stats] Created pipeline for dimension " + currentDimension + " in "
+				+ (System.nanoTime() - start) / 1_000_000 + "ms (" + cache + ")");
 
 			if (WorldRenderingSettings.INSTANCE.isReloadRequired()) {
 				if (Minecraft.getInstance().levelExtractor != null) {
@@ -40,7 +44,12 @@ public class PipelineManager {
 				WorldRenderingSettings.INSTANCE.clearReloadRequired();
 			}
 		} else {
-			pipeline = pipelinesPerDimension.get(currentDimension);
+			var kept = pipelinesPerDimension.get(currentDimension);
+			if (kept != pipeline && kept instanceof IrisRenderingPipeline iris) {
+				iris.reapplyWorldRenderingSettings();
+				System.out.println("[Iris-stats] Reusing kept pipeline for dimension " + currentDimension);
+			}
+			pipeline = kept;
 		}
 
 		DHCompat.checkFrame();
@@ -88,6 +97,29 @@ public class PipelineManager {
 		});
 
 		pipelinesPerDimension.clear();
+		pipeline = null;
+		versionCounterForSodiumShaderReload++;
+	}
+
+	/**
+	 * Like {@link #destroyPipeline()}, but keeps the pipeline of one dimension alive. Servers behind a proxy move players
+	 * through a temporary dimension when switching servers (A → B → A), and destroying everything on each hop rebuilds
+	 * the whole pack twice. Only the pipelines of the dimensions in {@code keep} (the one being left and the destination) survive.
+	 * The same rule applies: re-prepare the pipeline immediately afterwards.
+	 */
+	public void destroyPipelinesExcept(java.util.Collection<NamespacedId> keep) {
+		var iterator = pipelinesPerDimension.entrySet().iterator();
+		while (iterator.hasNext()) {
+			var entry = iterator.next();
+			if (keep.contains(entry.getKey())) {
+				continue;
+			}
+			Iris.logger.info("Destroying pipeline {}", entry.getKey());
+			Iris.getRenderBackend().resetBindings();
+			entry.getValue().destroy();
+			iterator.remove();
+		}
+
 		pipeline = null;
 		versionCounterForSodiumShaderReload++;
 	}

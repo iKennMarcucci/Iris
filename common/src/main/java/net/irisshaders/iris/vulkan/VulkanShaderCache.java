@@ -95,7 +95,13 @@ public class VulkanShaderCache implements AutoCloseable {
 		ByteBuffer spirv = null;
 
 		try {
-			spirv = this.compiler.get().compile(name, stage, source);
+			spirv = VulkanSpirvDiskCache.load(stage, key.source());
+			if (spirv == null) {
+				long start = System.nanoTime();
+				spirv = this.compiler.get().compile(name, stage, source);
+				VulkanSpirvDiskCache.recordCompile(System.nanoTime() - start);
+				VulkanSpirvDiskCache.store(stage, key.source(), spirv);
+			}
 			if (stage != PatchShaderType.COMPUTE) VulkanShaderInterface.validate(this.device, name, spirv);
 			var bytes = new byte[spirv.remaining()];
 			spirv.get(spirv.position(), bytes);

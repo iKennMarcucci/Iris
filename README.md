@@ -1,3 +1,27 @@
+> ## Iris – versión de Rekteado (rama `rekteado-vulkan`)
+>
+> Fork **no oficial** de [IrisShaders/Iris](https://github.com/IrisShaders/Iris), basado en la rama de desarrollo `26.3-new`
+> (commit `b125ed3`), para Minecraft 26.3 + Fabric en **Lunar Client**. Es el Iris que necesita el shaderpack
+> [Rekteado UltraFast](https://github.com/iKennMarcucci/rekteado-ultrafast). Experimental; misma licencia que Iris (LGPL-3.0).
+>
+> **Cambios respecto a Iris:**
+> - Los *pipelines* de otros mods o clientes (cosméticos de Lunar) que Iris no conoce reciben un programa según su formato de
+>   vértices, en vez de no dibujarse.
+> - Los buffers creados ya con el formato extendido de Iris (mallas cacheadas, como las de 3D Skins) rellenan sus atributos
+>   extra aunque se construyan fuera del dibujado del mundo.
+> - Se omite el cálculo de tangentes de entidades y texto cuando ningún programa del pack las usa (mucho menos CPU con
+>   muchos jugadores a la vista).
+> - Al cambiar de dimensión se conservan los pipelines de origen y destino, y las dimensiones se comparan por valor: los
+>   saltos que hacen los servidores con proxy pasan de varios segundos a unos 60 ms.
+> - Caché en disco de SPIR-V (`.iris-cache/`), para no recompilar los shaders en cada arranque.
+> - El texto (carteles, nombres) no proyecta sombras, y los packs pueden distinguirlo con la constante `lfx_isText`.
+> - Uniform `lfx_burnFade`: 1 mientras el jugador arde, apagándose poco a poco.
+> - Diagnóstico en el log (líneas `[Iris-stats]` y un perfil `[Iris-profile]` del hilo de render cuando la escena va lenta).
+>
+> **Equipo y ajustes de prueba (240 FPS estables con tope en 240):** RTX 4060 8 GB (driver 621.14), Ryzen 7 5800X3D,
+> 32 GB de RAM (10 GB para Minecraft), monitor 1920×1080 a 240 Hz, Windows 11; Lunar Client, Sodium 0.9.3 y
+> Rekteado UltraFast v1.0.0 con los ajustes de su README. En zonas con muchísimos jugadores a la vista puede bajar algo.
+
 ![Iris: An open-source shaders mod compatible with OptiFine shader packs](docs/banner.png)
 
 # Iris

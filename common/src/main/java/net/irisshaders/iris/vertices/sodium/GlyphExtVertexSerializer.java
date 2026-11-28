@@ -37,7 +37,7 @@ public class GlyphExtVertexSerializer implements VertexSerializer {
 		normalZ = saveNormal.z;
 		int normal = NormI8.pack(saveNormal);
 
-		int tangent = NormalHelper.computeTangent(normalX, normalY, normalZ, quad);
+		int tangent = !net.irisshaders.iris.vertices.ImmediateState.entityTangentsUsed ? 0 : NormalHelper.computeTangent(normalX, normalY, normalZ, quad);
 
 		for (long vertex = 0; vertex < 4; vertex++) {
 			MemoryUtil.memPutFloat(dst + OFFSET_MID_TEXTURE - STRIDE * vertex, uSum);

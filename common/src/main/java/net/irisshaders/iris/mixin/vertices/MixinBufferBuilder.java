@@ -101,6 +101,19 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 	private VertexFormat iris$extendFormat(VertexFormat format) {
 		injectNormalAndUV1 = false;
 
+		// A builder created directly with an Iris layout (e.g. from a pipeline's extended vertex format, as Lunar's cached
+		// 3D skin meshes are) already has room for the extra attributes. Fill them even outside level rendering; otherwise
+		// they stay zero, and a zero tangent turns the pack's normals into NaN and the geometry vanishes.
+		if (format.equals(IrisVertexFormats.TERRAIN) || format.equals(IrisVertexFormats.ENTITY)
+			|| format.equals(IrisVertexFormats.ENTITY_GLINT_SPECIAL)) {
+			extending = true;
+			return format;
+		} else if (format.equals(IrisVertexFormats.GLYPH)) {
+			extending = true;
+			injectNormalAndUV1 = true;
+			return format;
+		}
+
 		if (ImmediateState.skipExtension.get() || !ImmediateState.isRenderingLevel || !Iris.isPackInUseQuick()) {
 			return format;
 		}
@@ -254,7 +267,26 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 		midU /= vertexAmount;
 		midV /= vertexAmount;
 
-		if (vertexAmount == 3) {
+		// Tangents are the costly part (per vertex for triangles); skip them when no program the pack uses for this kind of
+		// buffer reads at_tangent.
+		boolean tangents = this.format == IrisVertexFormats.TERRAIN ? ImmediateState.terrainTangentsUsed : ImmediateState.entityTangentsUsed;
+
+		if (!tangents) {
+			boolean recalculateNormal = vertexAmount == 4 && ImmediateState.isRenderingLevel;
+			int packedNormal = 0;
+			if (recalculateNormal) {
+				NormalHelper.computeFaceNormal(normal, polygon);
+				packedNormal = NormI8.pack(normal.x, normal.y, normal.z, 0.0f);
+			}
+			for (int vertex = 0; vertex < vertexAmount; vertex++) {
+				long newPointer = basePointer + vertexOffsets[vertex];
+				MemoryUtil.memPutFloat(newPointer + midTexOffset, midU);
+				MemoryUtil.memPutFloat(newPointer + midTexOffset + 4, midV);
+				if (recalculateNormal) {
+					MemoryUtil.memPutInt(newPointer + normalOffset, packedNormal);
+				}
+			}
+		} else if (vertexAmount == 3) {
 			// NormalHelper.computeFaceNormalTri(normal, polygon);	// Removed to enable smooth shaded triangles. Mods rendering triangles with bad normals need to recalculate their normals manually or otherwise shading might be inconsistent.
 
 			for (int vertex = 0; vertex < vertexAmount; vertex++) {

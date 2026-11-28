@@ -113,6 +113,11 @@ public class CommonUniforms {
 		SmoothedVec2f eyeBrightnessSmooth = new SmoothedVec2f(directives.getEyeBrightnessHalfLife(), directives.getEyeBrightnessHalfLife(),
 			CommonUniforms::getEyeBrightness, updateNotifier);
 
+		// Whether the player burns, fading in fast and out slowly (half lives 0.1 s / 0.8 s), for packs that light the area
+		// around a burning player. (burningSmooth from HardcodedCustomUniforms is never registered in this branch.)
+		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "lfx_burnFade",
+			new SmoothedFloat(1.0f, 8.0f, () -> isBurning() ? 1.0f : 0.0f, updateNotifier));
+
 		uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "hideGUI", client.gui.hud::isHidden)
 			.uniform1b(UniformUpdateFrequency.PER_FRAME, "isRightHanded", () -> client.options.mainHand().get() == HumanoidArm.RIGHT)
 			.uniform1i(UniformUpdateFrequency.PER_FRAME, "isEyeInWater", CommonUniforms::isEyeInWater)

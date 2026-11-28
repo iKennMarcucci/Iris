@@ -27,6 +27,7 @@ public class VulkanSynchronization {
 				var memory = VkMemoryBarrier2.calloc(1, stack).sType$Default().srcStageMask(source).srcAccessMask(this.writerAccess)
 					.dstStageMask(stage).dstAccessMask(reads | writes);
 				vkCmdPipelineBarrier2KHR(VulkanCommandBridge.commandBuffer(), VkDependencyInfo.calloc(stack).sType$Default().pMemoryBarriers(memory));
+				VulkanFrameStats.barriers++;
 			}
 		}
 		if (writes != 0) {

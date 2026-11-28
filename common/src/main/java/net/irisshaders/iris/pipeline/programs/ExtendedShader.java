@@ -78,9 +78,11 @@ public class ExtendedShader implements AutoCloseable {
 		this.vertexFormat = vertexFormat;
 
 		var filtered = new EnumMap<PatchShaderType, String>(PatchShaderType.class);
-		sources.forEach((stage, text) -> {
-			if (text != null) {
-				filtered.put(stage, text);
+		// Text (signs, name tags) shares its programs with entities and block entities, so tell packs which one this is.
+		boolean text = vertexFormat == IrisVertexFormats.GLYPH && !shaderKey.isShadow();
+		sources.forEach((stage, source) -> {
+			if (source != null) {
+				filtered.put(stage, declareTextFlag(source, text));
 			}
 		});
 		this.sources = WorldShaderTransformer.patchMatrices(filtered, shaderKey.isIntensity());
@@ -242,6 +244,37 @@ public class ExtendedShader implements AutoCloseable {
 			this.drawResources = Map.of();
 			this.uniformBuffers = Map.of();
 		}
+	}
+
+	/**
+	 * Adds {@code const bool lfx_isText} (not iris_-prefixed: TransformPatcher rejects pack references to iris_ names) after the #version / #extension header, true for the programs Iris uses to draw
+	 * text. Pack code is already preprocessed at this point, so a plain constant (not a #define) is what it can test.
+	 */
+	private static String declareTextFlag(String source, boolean text) {
+		String declaration = "const bool lfx_isText = " + text + ";\n";
+		int insertAt = 0;
+		int position = 0;
+		while (position < source.length()) {
+			int end = source.indexOf('\n', position);
+			int lineEnd = end < 0 ? source.length() : end + 1;
+			String line = source.substring(position, lineEnd).trim();
+			if (line.startsWith("#version") || line.startsWith("#extension")) {
+				insertAt = lineEnd;
+			} else if (!line.isEmpty() && !line.startsWith("//") && !line.startsWith("#")) {
+				// First real code: the constant has to go after every #extension, which must precede it.
+				break;
+			}
+			position = lineEnd;
+		}
+		return source.substring(0, insertAt) + declaration + source.substring(insertAt);
+	}
+
+	public boolean sourceMentions(String identifier) {
+		return this.sources.values().stream().anyMatch(source -> source != null && source.contains(identifier));
+	}
+
+	public VertexFormat getVertexFormat() {
+		return this.vertexFormat;
 	}
 
 	public void prepare() {
