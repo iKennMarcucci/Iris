@@ -19,7 +19,7 @@
 > - Diagnóstico en el log (líneas `[Iris-stats]` y un perfil `[Iris-profile]` del hilo de render cuando la escena va lenta).
 >
 > **Equipo y ajustes de prueba (240 FPS estables con tope en 240):** RTX 4060 8 GB (driver 621.14), Ryzen 7 5800X3D,
-> 32 GB de RAM (10 GB para Minecraft), monitor 1920×1080 a 240 Hz, Windows 11; Lunar Client, Sodium 0.9.3 y
+> 32 GB de RAM (10 GB para Minecraft), monitor 1920×1080 a 240 Hz, Windows 11; API de gráficos Vulkan; Lunar Client, Sodium 0.9.3 y
 > Rekteado UltraFast v1.0.0 con los ajustes de su README. En zonas con muchísimos jugadores a la vista puede bajar algo.
 
 ![Iris: An open-source shaders mod compatible with OptiFine shader packs](docs/banner.png)
