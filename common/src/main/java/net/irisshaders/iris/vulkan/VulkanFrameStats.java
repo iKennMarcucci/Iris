@@ -14,6 +14,12 @@ import java.util.stream.Collectors;
 public final class VulkanFrameStats {
 	private static final long REPORT_INTERVAL_NANOS = 5_000_000_000L;
 
+	/**
+	 * Off by default: the reports, the per-switch bookkeeping and the automatic render-thread profiler cost CPU every
+	 * frame (and the profiler pauses the render thread while it samples). Launch with -Diris.rekteado.stats=true to use them.
+	 */
+	public static final boolean ENABLED = Boolean.getBoolean("iris.rekteado.stats");
+
 	public static long barriers;
 	public static long renderPassBegins;
 	public static long attachmentSwitches;
@@ -52,11 +58,17 @@ public final class VulkanFrameStats {
 	}
 
 	public static void attachmentSwitch(String from, String to) {
+		if (!ENABLED) {
+			return;
+		}
 		attachmentSwitches++;
 		switches.mergeInt(from + " -> " + to, 1, Integer::sum);
 	}
 
 	public static void endFrame() {
+		if (!ENABLED) {
+			return;
+		}
 		RenderThreadSampler.flushPending();
 		frames++;
 		long now = System.nanoTime();

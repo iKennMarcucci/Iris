@@ -111,7 +111,9 @@ public class WorldRenderPass extends ForwardingRenderPass {
 			}
 
 			this.commands.setAttachments(colors, this.depth, this.area);
-			VulkanFrameStats.attachmentSwitch(this.phase + ":" + previousProgram, this.lastProgram);
+			if (VulkanFrameStats.ENABLED) {
+				VulkanFrameStats.attachmentSwitch(this.phase + ":" + previousProgram, this.lastProgram);
+			}
 			this.attachmentPlan = next;
 		}
 	}
