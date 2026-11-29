@@ -56,6 +56,9 @@ public class MixinVulkanFeatureSets {
 		cir.getReturnValue().add(VulkanPipelineLibraries.FEATURES);
 		cir.getReturnValue().add(VulkanShaderFeatures.GEOMETRY);
 		cir.getReturnValue().add(VulkanShaderFeatures.TESSELLATION);
+		// Rekteado: only enabled where the driver offers it (NVIDIA RTX).
+		cir.getReturnValue().add(net.irisshaders.iris.dlss.Dlss.FEATURES);
+		cir.getReturnValue().add(net.irisshaders.iris.vulkan.Reflex.FEATURES);
 	}
 
 	@Inject(method = "<clinit>", at = @At("RETURN"))

@@ -240,12 +240,29 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			WorldRenderingSettings.INSTANCE.setVertexFormat(FormatAnalyzer.createFormat(true, true, true, true));
 
 			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-			GpuTexture depthTexture = main.getDepthTexture();
+			if (!GraphicsBackend.isOpenGL()) {
+				net.irisshaders.iris.dlss.Dlss.tryInit();
+				if (net.irisshaders.iris.dlss.Dlss.isAvailable()) {
+					net.irisshaders.iris.dlss.Dlss.logModes(main.width, main.height);
+				}
+			}
+			this.dlssQuality = net.irisshaders.iris.dlss.Dlss.qualityForMode(programSet.getPackDirectives().getDlssMode());
+			this.dlssActive = programSet.getPackDirectives().getDlssMode() > 0 && net.irisshaders.iris.dlss.Dlss.isAvailable();
+			if (this.dlssActive) {
+				RenderScale.setDlss(this.dlssQuality);
+			} else {
+				RenderScale.set(programSet.getPackDirectives().getRenderScale());
+			}
+			cleanup.add(() -> RenderScale.set(1.0f));
+			cleanup.add(this::closeScaledDepth);
+			int worldWidth = RenderScale.width(main.width, main.height);
+			int worldHeight = RenderScale.height(main.width, main.height);
+			GpuTexture depthTexture = worldDepthTexture(main);
 			DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromMojang(depthTexture.getFormat());
 
 			if (!this.pack.getBufferObjects().isEmpty()) {
 				if (IrisRenderSystem.supportsSSBO()) {
-					this.shaderStorageBufferHolder = new ShaderStorageBufferHolder(this.pack.getBufferObjects(), main.width, main.height);
+					this.shaderStorageBufferHolder = new ShaderStorageBufferHolder(this.pack.getBufferObjects(), worldWidth, worldHeight);
 
 					cleanup.add(this.shaderStorageBufferHolder::close);
 				} else {
@@ -260,7 +277,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				if (information.isRelative()) {
 					this.customImages.add(new CustomImage.Relative(information.name(), information.samplerName(), information.format(),
 						information.internalTextureFormat(), information.type(), information.clear(), information.relativeWidth(),
-						information.relativeHeight(), main.width, main.height));
+						information.relativeHeight(), worldWidth, worldHeight));
 				} else {
 					this.customImages.add(
 						new CustomImage(information.name(), information.samplerName(), information.target(), information.format(),
@@ -280,8 +297,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				this.particleRenderingSettings = ParticleRenderingSettings.MIXED;
 			}
 
-			this.renderTargets = new RenderTargets(main.width, main.height, depthTexture,
-				((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion(), depthBufferFormat,
+			this.renderTargets = new RenderTargets(worldWidth, worldHeight, depthTexture,
+				worldDepthVersion(main), depthBufferFormat,
 				programSet.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programSet.getPackDirectives());
 			cleanup.add(this.renderTargets::destroy);
 			this.packSamplers = new PackSamplers(this.shaderStorageBufferHolder);
@@ -961,6 +978,12 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		PBRTextureManager.INSTANCE.onNewFrame();
 
+		if (this.dlssActive) {
+			// Pick this frame's sub-pixel jitter before anything in the world is drawn (uniform lfx_jitter).
+			var window = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+			net.irisshaders.iris.dlss.Dlss.beginFrame(RenderScale.worldWidth(), RenderScale.worldHeight(), window.width, window.height);
+		}
+
 		this.updateNotifier.onNewFrame();
 
 		this.customUniforms.update();
@@ -1006,11 +1029,19 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 
-		GpuTexture depthTexture = main.getDepthTexture();
+		GpuTexture depthTexture = worldDepthTexture(main);
 		DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromMojang(depthTexture.getFormat());
+		int worldWidth = RenderScale.width(main.width, main.height);
+		int worldHeight = RenderScale.height(main.width, main.height);
 
-		boolean changed = renderTargets.resizeIfNeeded(((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion(), depthTexture,
-			main.width, main.height, depthBufferFormat, packDirectives);
+		boolean changed = renderTargets.resizeIfNeeded(worldDepthVersion(main), depthTexture,
+			worldWidth, worldHeight, depthBufferFormat, packDirectives);
+		closeReplacedScaledDepth();
+
+		if (RenderScale.active()) {
+			// Start every frame empty. 26.3 uses reversed depth: 0 is "far" (the game clears its own buffer to 0 too).
+			RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(depthTexture, 0.0);
+		}
 
 		if (changed) {
 			beginRenderer.recalculateSizes();
@@ -1019,10 +1050,10 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			compositeRenderer.recalculateSizes();
 			finalPassRenderer.recalculateSwapPassSize();
 			if (shaderStorageBufferHolder != null) {
-				shaderStorageBufferHolder.hasResizedScreen(main.width, main.height);
+				shaderStorageBufferHolder.hasResizedScreen(worldWidth, worldHeight);
 			}
 
-			customImages.forEach(image -> image.updateNewSize(main.width, main.height));
+			customImages.forEach(image -> image.updateNewSize(worldWidth, worldHeight));
 
 			this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
 			this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
@@ -1120,7 +1151,19 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		removePhaseIfNeeded();
 
 		this.compositeRenderer.renderAll();
+		if (this.dlssActive) {
+			// DLSS antialiases and upscales what the composite passes left in colortex1, using the motion vectors in
+			// colortex3; the final pass then reads its window-size result (lfx_dlssOutput).
+			var window = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+			net.irisshaders.iris.dlss.Dlss.evaluate(this.finalPassRenderer.readView(1), this.renderTargets.getDepthTextureView(0),
+				this.finalPassRenderer.readView(3), RenderScale.worldWidth(), RenderScale.worldHeight(), window.width, window.height,
+				this.dlssQuality);
+		}
 		this.finalPassRenderer.renderFinalPass();
+	}
+
+	public boolean isDlssActive() {
+		return this.dlssActive;
 	}
 
 	@Override
@@ -1284,9 +1327,74 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			+ this.terrainTangentsUsed);
 	}
 
+	// Rekteado render scale: with a scale below 1 the world gets its own smaller depth buffer instead of the game's.
+	private boolean dlssActive;
+	private int dlssQuality;
+	private GpuTexture scaledDepth;
+	private GpuTexture replacedScaledDepth;
+	private int scaledDepthVersion;
+
+	private GpuTexture worldDepthTexture(RenderTarget main) {
+		GpuTexture mainDepth = main.getDepthTexture();
+		if (!RenderScale.active()) {
+			return mainDepth;
+		}
+		int width = RenderScale.width(main.width, main.height);
+		int height = RenderScale.height(main.width, main.height);
+		if (scaledDepth == null || scaledDepth.getWidth(0) != width || scaledDepth.getHeight(0) != height
+			|| scaledDepth.getFormat() != mainDepth.getFormat()) {
+			if (scaledDepth != null) {
+				// Closed once the render targets have moved to the new one.
+				replacedScaledDepth = scaledDepth;
+			}
+			scaledDepth = RenderSystem.getDevice().createTexture("Iris scaled depth",
+				GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST,
+				mainDepth.getFormat(), width, height, 1, 1);
+			scaledDepthVersion++;
+		}
+		return scaledDepth;
+	}
+
+	private int worldDepthVersion(RenderTarget main) {
+		// Negative so it can't match one of the game's own depth buffer versions.
+		return RenderScale.active() ? -scaledDepthVersion : ((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion();
+	}
+
+	private void closeReplacedScaledDepth() {
+		if (replacedScaledDepth != null) {
+			replacedScaledDepth.close();
+			replacedScaledDepth = null;
+		}
+	}
+
+	private void closeScaledDepth() {
+		closeReplacedScaledDepth();
+		if (scaledDepth != null) {
+			scaledDepth.close();
+			scaledDepth = null;
+		}
+	}
+
+	/** Mirrors a clear of the game's depth buffer onto the scaled one. */
+	public void clearScaledDepth(double clearDepth) {
+		if (scaledDepth != null && !destroyed) {
+			RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(scaledDepth, clearDepth);
+		}
+	}
+
+	/** Depth view the world passes must draw into when the render scale replaces the game's depth buffer. */
+	public GpuTextureView getWorldDepthView() {
+		return renderTargets.getDepthTextureView(0);
+	}
+
 	@Override
 	public void destroy() {
 		destroyed = true;
+		RenderScale.set(1.0f);
+		closeScaledDepth();
+		if (this.dlssActive) {
+			net.irisshaders.iris.dlss.Dlss.releaseResources();
+		}
 		// Back to the safe default until another pipeline says otherwise.
 		net.irisshaders.iris.vertices.ImmediateState.entityTangentsUsed = true;
 		net.irisshaders.iris.vertices.ImmediateState.terrainTangentsUsed = true;

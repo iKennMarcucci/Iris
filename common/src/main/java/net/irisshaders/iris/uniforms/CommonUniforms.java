@@ -117,6 +117,10 @@ public class CommonUniforms {
 		// around a burning player. (burningSmooth from HardcodedCustomUniforms is never registered in this branch.)
 		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "lfx_burnFade",
 			new SmoothedFloat(1.0f, 8.0f, () -> isBurning() ? 1.0f : 0.0f, updateNotifier));
+		// Rekteado render scale: world buffers are this fraction of the window (viewWidth/viewHeight are already the scaled size).
+		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "lfx_renderScale", net.irisshaders.iris.pipeline.RenderScale::factor);
+		// Rekteado DLSS: sub-pixel camera offset for this frame (NDC shift added to gl_Position.xy * w).
+		uniforms.uniform2f(UniformUpdateFrequency.PER_FRAME, "lfx_jitter", net.irisshaders.iris.dlss.Dlss::jitterNdc);
 
 		uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "hideGUI", client.gui.hud::isHidden)
 			.uniform1b(UniformUpdateFrequency.PER_FRAME, "isRightHanded", () -> client.options.mainHand().get() == HumanoidArm.RIGHT)

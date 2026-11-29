@@ -93,6 +93,8 @@
     "MixinVulkanDebug",
     "MixinVulkanDevice",
     "MixinVulkanFeatureSets",
+    "MixinVulkanGpuSurfaceReflex",
+    "MixinMinecraftReflex",
     "MixinVulkanQueryPool",
     "MixinVulkanRenderPipeline",
     "MixinVulkanStorageImages",

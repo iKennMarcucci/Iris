@@ -43,6 +43,10 @@ public abstract class MixinWorldCommandEncoder {
 		var colors = framebuffer.getColorViews();
 		var depth = phase == WorldRenderTargets.Phase.SHADOW ? framebuffer.getDepthView() : descriptor.depthAttachment() == null ? null : descriptor.depthAttachment()
 			.textureView();
+		if (depth != null && net.irisshaders.iris.pipeline.RenderScale.active() && depth.texture() == main.getDepthTexture()) {
+			// Render scale: the world draws into Iris's smaller depth buffer, matching its smaller colour buffers.
+			depth = iris.getWorldDepthView();
+		}
 		var size = colors.isEmpty() ? framebuffer.getDepthView() : colors.getFirst();
 		var area = new RenderPass.RenderArea(0, 0, size.getWidth(0), size.getHeight(0));
 		var builder = RenderPassDescriptor.builder(descriptor.label()).withRenderArea(area);
@@ -58,5 +62,28 @@ public abstract class MixinWorldCommandEncoder {
 		var commands = Iris.getRenderBackend().createRenderPass(builder.build());
 
 		return new WorldRenderPass(iris, commands, area, depth, phase);
+	}
+
+	// Render scale: whenever the game clears its own depth buffer, clear the smaller one the world draws into with the same
+	// value (26.3 uses reversed depth and clears to 0, so the value has to come from the game).
+	@org.spongepowered.asm.mixin.injection.Inject(method = "clearDepthTexture", at = @At("HEAD"))
+	private void iris$mirrorDepthClear(com.mojang.renderpearl.api.textures.GpuTexture texture, double clearDepth,
+		org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		iris$mirrorClear(texture, clearDepth);
+	}
+
+	@org.spongepowered.asm.mixin.injection.Inject(method = "clearColorAndDepthTextures(Lcom/mojang/renderpearl/api/textures/GpuTexture;Lorg/joml/Vector4fc;Lcom/mojang/renderpearl/api/textures/GpuTexture;D)V", at = @At("HEAD"))
+	private void iris$mirrorColorDepthClear(com.mojang.renderpearl.api.textures.GpuTexture color, org.joml.Vector4fc clearColor,
+		com.mojang.renderpearl.api.textures.GpuTexture texture, double clearDepth, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		iris$mirrorClear(texture, clearDepth);
+	}
+
+	private static void iris$mirrorClear(com.mojang.renderpearl.api.textures.GpuTexture texture, double clearDepth) {
+		if (!net.irisshaders.iris.pipeline.RenderScale.active() || texture != Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture()) {
+			return;
+		}
+		if (Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline iris) {
+			iris.clearScaledDepth(clearDepth);
+		}
 	}
 }

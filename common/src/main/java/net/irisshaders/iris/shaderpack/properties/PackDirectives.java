@@ -29,6 +29,8 @@ public class PackDirectives {
 	private float wetnessHalfLife;
 	private float eyeBrightnessHalfLife;
 	private float centerDepthHalfLife;
+	private float renderScale = 1.0f;
+	private int dlssMode;
 	private CloudSetting cloudSetting;
 	private CloudSetting dhCloudSetting;
 	private boolean underwaterOverlay;
@@ -286,6 +288,19 @@ public class PackDirectives {
 			eyeBrightnessHalfLife -> this.eyeBrightnessHalfLife = eyeBrightnessHalfLife);
 
 		directives.acceptConstFloatDirective("centerDepthHalflife", centerDepthHalfLife -> this.centerDepthHalfLife = centerDepthHalfLife);
+
+		// Rekteado: world render scale (see RenderScale).
+		directives.acceptConstFloatDirective("lfxRenderScale", scale -> this.renderScale = clamp(scale, 0.25f, 1.0f));
+		// Rekteado: DLSS mode (0 off, 1 DLAA, 2 Quality, 3 Balanced, 4 Performance).
+		directives.acceptConstIntDirective("lfxDlssMode", mode -> this.dlssMode = mode);
+	}
+
+	public int getDlssMode() {
+		return dlssMode;
+	}
+
+	public float getRenderScale() {
+		return renderScale;
 	}
 
 	public Int2BooleanMap getExplicitFlips(String pass) {

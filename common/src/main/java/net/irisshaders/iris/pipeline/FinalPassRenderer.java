@@ -192,6 +192,12 @@ public class FinalPassRenderer {
 	public void recalculateSwapPassSize() {
 	}
 
+	/** Rekteado DLSS: the side of a colortex the final pass will read (what the composite passes left for it). */
+	public com.mojang.renderpearl.api.textures.GpuTextureView readView(int index) {
+		boolean alt = this.finalPass != null && this.finalPass.stageReadsFromAlt.contains(index);
+		return this.renderTargets.getOrCreate(index).getTextureView(alt, false);
+	}
+
 	private CompositeProgram createProgram(ProgramSource source, ImmutableSet<Integer> flipped,
 		ImmutableSet<Integer> flippedAtLeastOnceSnapshot, Supplier<ShadowRenderTargets> shadowTargetsSupplier) {
 
@@ -210,6 +216,14 @@ public class FinalPassRenderer {
 
 		CustomTextureSamplerInterceptor customTextureSamplerInterceptor = new CustomTextureSamplerInterceptor(builder,
 			this.customTextureIds, flippedAtLeastOnceSnapshot);
+
+		if (this.pipeline.isDlssActive()) {
+			// Rekteado DLSS: the window-size image DLSS wrote just before this pass.
+			builder.addTextureSampler(new SamplerHolder.TextureBinding("lfx_dlssOutput", () -> {
+				var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+				return net.irisshaders.iris.dlss.Dlss.outputView(main.width, main.height);
+			}, () -> GlSampler.LINEAR), false, "lfx_dlssOutput");
+		}
 
 		IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, () -> flipped, renderTargets, true, pipeline);
 		IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);

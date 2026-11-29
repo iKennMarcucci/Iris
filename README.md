@@ -18,10 +18,19 @@
 > - Uniform `lfx_burnFade`: 1 mientras el jugador arde, apagándose poco a poco.
 > - Diagnóstico opcional (líneas `[Iris-stats]` y perfil del hilo de render), apagado por defecto para no gastar CPU;
 >   se activa lanzando el juego con `-Diris.rekteado.stats=true`.
+> - **Escala de render** (`const float lfxRenderScale`): el mundo se dibuja más pequeño, con su propio buffer de profundidad,
+>   y el paso final lo lleva a la ventana; HUD, chat y crosshair siguen a resolución completa. Uniform `lfx_renderScale`.
+> - **NVIDIA DLSS** (solo RTX, Vulkan; `const int lfxDlssMode`: 1 DLAA, 2 Calidad, 3 Equilibrado, 4 Rendimiento): el mundo
+>   se dibuja a la resolución que pide DLSS con *jitter* (uniform `lfx_jitter`), DLSS reconstruye la imagen a tamaño de
+>   ventana y el paso final la lee como `lfx_dlssOutput`. Necesita la carpeta `rekteado-dlss/` en la carpeta del juego, con
+>   `rekteado_dlss.dll` y `nvngx_dlss.dll` (ver [rekteado-dlss](https://github.com/iKennMarcucci/rekteado-dlss)); sin ella,
+>   o en otras gráficas, DLSS queda apagado y todo funciona igual.
+> - **NVIDIA Reflex** (Vulkan, `VK_NV_low_latency2`): modo de baja latencia con *boost*, activado por defecto donde el driver
+>   lo ofrece. Se apaga creando un archivo `rekteado-reflex-off` en la carpeta del juego.
 >
 > **Equipo y ajustes de prueba (240 FPS estables con tope en 240):** RTX 4060 8 GB (driver 621.14), Ryzen 7 5800X3D,
 > 32 GB de RAM (10 GB para Minecraft), monitor 1920×1080 a 240 Hz, Windows 11; API de gráficos Vulkan; Lunar Client, Sodium 0.9.3 y
-> Rekteado UltraFast v1.1.0 con los ajustes de su README. En zonas con muchísimos jugadores a la vista puede bajar algo.
+> Rekteado UltraFast v1.2.0 con los ajustes de su README. En zonas con muchísimos jugadores a la vista puede bajar algo.
 
 ![Iris: An open-source shaders mod compatible with OptiFine shader packs](docs/banner.png)
 
